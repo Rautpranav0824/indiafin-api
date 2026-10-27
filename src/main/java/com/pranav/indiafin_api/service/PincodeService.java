@@ -16,6 +16,9 @@ import java.util.*;
 @Service
 public class PincodeService {
 
+    // Rough bounding box for India, Andaman & Nicobar and Lakshadweep included.
+    private static final double MIN_LAT = 6, MAX_LAT = 38, MIN_LON = 68, MAX_LON = 98;
+
     private final Map<String, List<PostOffice>> byPincode = new HashMap<>();
 
     @PostConstruct
@@ -31,7 +34,19 @@ public class PincodeService {
                 .get()
                 .parse(reader);
 
+        int totalRecords = 0;
+        int withoutCoordinates = 0;
+
         for(CSVRecord row : parser){
+            Double lat = parseCoordinate(row.get("latitude"));
+            Double lon = parseCoordinate(row.get("longitude"));
+            if (!isPlausibleIndiaCoordinate(lat, lon)) {
+                lat = null;
+                lon = null;
+                withoutCoordinates++;
+            }
+            totalRecords++;
+
             PostOffice postOffice = new PostOffice(
                     row.get("officename"),
                     row.get("pincode"),
@@ -39,8 +54,8 @@ public class PincodeService {
                     "Delivery".equals(row.get("delivery")),
                     row.get("district"),
                     row.get("statename"),
-                    parseCoordinate(row.get("latitude")),
-                    parseCoordinate(row.get("longitude"))
+                    lat,
+                    lon
             );
             byPincode.computeIfAbsent(postOffice.pincode(), key -> new ArrayList<>()).add(postOffice);
         }
@@ -48,7 +63,7 @@ public class PincodeService {
         parser.close();
 
         System.out.println("Unique pincodes: " + byPincode.size());
-
+        System.out.println("Records loaded: " + totalRecords + ", without usable coordinates: " + withoutCoordinates);
     }
 
     public Optional<List<PostOffice>> find(String pincode) {
@@ -64,5 +79,12 @@ public class PincodeService {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    // Both values must be present and inside India's bounding box (also rejects NaN).
+    static boolean isPlausibleIndiaCoordinate(Double lat, Double lon) {
+        return lat != null && lon != null
+                && lat >= MIN_LAT && lat <= MAX_LAT
+                && lon >= MIN_LON && lon <= MAX_LON;
     }
 }
