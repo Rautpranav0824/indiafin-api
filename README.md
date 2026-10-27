@@ -185,8 +185,7 @@ The example is shortened: the real response lists all 14 post offices.
 
 A pincode is 6 digits and never starts with 0. One pincode can cover **many post offices**, and sometimes **more than one district**, so the response is a list. `delivery` is `false` for offices that do not deliver mail.
 
-> **About coordinates:** latitude and longitude come from the source dataset and should be treated as **approximate**. About 7% of post offices have no coordinates (`null`), and some values look wrong: for example, hundreds of offices share an identical placeholder-looking longitude, and a few entries are not valid decimal numbers (these are returned as `null`). Do not use these coordinates for precise navigation or distance calculations.
-
+> **About coordinates:** latitude and longitude come from the source dataset and should be treated as **approximate**. The API returns `null` coordinates for 14,617 of the 165,627 post offices (8.8%) where the source value is missing (12,009), is not a valid number (6), or falls outside a rough bounding box around India (2,602, including 432 offices that share a `1.0, 1.0` placeholder). Some remaining values are repeated approximations shared by many offices. Do not use these coordinates for precise navigation or distance calculations.
 ### Errors
 
 All errors use the same JSON shape.
@@ -237,13 +236,25 @@ All errors use the same JSON shape.
 }
 ```
 
+## Performance
+
+Both datasets are held in memory, so a lookup needs no database and no external call. Measured on an Apple M3 (8 GB), with the load generator on the same machine:
+
+| | Result |
+|---|---|
+| IFSC lookup, 50 concurrent users | p99 3.5 ms, about 73,000 req/s, 0 errors |
+| Same lookup through a public IFSC API (100 sequential requests, from Pune) | about 107 ms median |
+| Cost of keeping the data in memory | about 184 MB live heap, about 1.5 s startup |
+
+Setup, caveats and raw data are in [`benchmark/RESULTS.md`](benchmark/RESULTS.md). The benchmark ran with the rate limiter raised, so it measures the lookup path.
+
 ## Tests
 
 ```bash
 ./mvnw test
 ```
 
-The test suite covers every endpoint (success, bad input, not found), the GSTIN checksum, the API key filter and the rate limiter, including the `429` response and per-client baskets.
+The test suite covers every endpoint (success, bad input, not found), the GSTIN checksum, the API key filter and the rate limiter, including the `429` response and per-client baskets. It also includes `GstinTypoDetectionTest`, which generates 100,000 valid GSTINs and checks that the checksum rejects every single-character or swapped-character typo that passes the format regex, and `PincodeCoordinateTest`, which covers the coordinate sanity check.
 
 The tests start the application with their own test API key and generous rate limits, so they do not need your real key. They do load the real datasets, so the two CSV files must be in place first.
 
@@ -269,10 +280,10 @@ The tests start the application with their own test API key and generous rate li
 
 ## Changelog
 
+- **2026-10-27:** Added benchmarks (`benchmark/`), a GSTIN typo-detection test and coordinate validation for pincodes: coordinates outside a rough bounding box around India are now returned as `null`.
 - **2026-10-22:** Added tests for pincode, the API key filter and the rate limit filter. Cleaned up startup code (CSV files are now always closed). Started the OpenAPI documentation.
 - **2026-10-20:** Removed the default API key (the app now refuses to start without one), made rate limits configurable, and added test settings.
 - **2026-10-19:** Added rate limiting with Bucket4j (`429` with `Retry-After`).
 - **2026-10-15:** Added API key authentication (`X-API-Key` header) and endpoint tests.
 - **2026-10-13:** Added the pincode endpoint (about 19,600 pincodes grouped from about 165,000 post offices). Fixed a startup crash caused by coordinates written in degrees/minutes/seconds, which now load as `null`.
 - **2026-10-09:** Added PAN validation and GSTIN validation with checksum.
-- **2026-10-08:** Project setup, IFSC lookup with real data, consistent error format.
